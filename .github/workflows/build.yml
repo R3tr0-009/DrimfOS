@@ -1,0 +1,60 @@
+name: Build Drimf Browser (Portable)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Ensure Windows icon exists
+        shell: pwsh
+        run: |
+          $iconPath = "src-tauri/icons/icon.ico"
+          if (-not (Test-Path $iconPath)) {
+            New-Item -ItemType Directory -Force -Path "src-tauri/icons" | Out-Null
+            Add-Type -AssemblyName System.Drawing
+            $bmp = New-Object System.Drawing.Bitmap 32, 32
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.Clear([System.Drawing.Color]::FromArgb(255, 19, 23, 34))
+            $brush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 56, 189, 248))
+            $g.FillEllipse($brush, 6, 6, 20, 20)
+            $g.Dispose()
+            $hIcon = $bmp.GetHicon()
+            $icon = [System.Drawing.Icon]::FromHandle($hIcon)
+            $fs = [System.IO.File]::OpenWrite((Resolve-Path "src-tauri/icons").Path + "\icon.ico")
+            $icon.Save($fs)
+            $fs.Close()
+            $icon.Dispose()
+            $bmp.Dispose()
+          }
+
+      - name: Check / build EXE
+        working-directory: src-tauri
+        run: cargo build --release
+
+      - name: Copy auth server next to EXE
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "src-tauri/target/release/auth-server" | Out-Null
+          if (Test-Path "drimf-auth-site/server.js") {
+            Copy-Item "drimf-auth-site/server.js" "src-tauri/target/release/auth-server/server.js" -Force
+          }
+
+      - name: Upload portable EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: DrimfBrowser-portable-win-x64
+          path: |
+            src-tauri/target/release/drimf-browser.exe
+            src-tauri/target/release/auth-server/server.js
+          retention-days: 14
+          if-no-files-found: error
